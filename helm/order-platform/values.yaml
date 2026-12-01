@@ -1,4 +1,5 @@
 global:
+  imageRegistry: ghcr.io/FL4KIIT
   imagePullPolicy: IfNotPresent
   eurekaUrl: http://eureka-server:8761/eureka/
   kafkaBootstrapServers: kafka:9092
@@ -7,6 +8,7 @@ global:
   postgresHost: postgres
   postgresPort: "5432"
   secretName: order-platform-secrets
+
 services:
   api-gateway:
     enabled: true
@@ -15,17 +17,21 @@ services:
     port: 8080
     replicas: 1
     env:
+      JAVA_TOOL_OPTIONS: "-Xmx180m -Xms128m"
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: "6379"
       EUREKA_CLIENT_SERVICE_URL_DEFAULTZONE: http://eureka-server:8761/eureka/
       JWT_EXPIRATION: "86400000"
+
   eureka-server:
     enabled: true
     image: event-driven-order-processing-system-eureka-server
     tag: 91ca5ff
     port: 8761
     replicas: 1
-    env: {}
+    env:
+      JAVA_TOOL_OPTIONS: "-Xmx180m -Xms128m"
+
   order-service:
     enabled: true
     image: event-driven-order-processing-system-order-service
@@ -33,12 +39,14 @@ services:
     port: 8081
     replicas: 1
     env:
+      JAVA_TOOL_OPTIONS: "-Xmx180m -Xms128m"
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/orderdb
       SPRING_DATASOURCE_USERNAME: postgres
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: "6379"
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       EUREKA_CLIENT_SERVICE_URL_DEFAULTZONE: http://eureka-server:8761/eureka/
+
   payment-service:
     enabled: true
     image: event-driven-order-processing-system-payment-service
@@ -46,10 +54,12 @@ services:
     port: 8082
     replicas: 1
     env:
+      JAVA_TOOL_OPTIONS: "-Xmx180m -Xms128m"
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/paymentdb
       SPRING_DATASOURCE_USERNAME: postgres
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       EUREKA_CLIENT_SERVICE_URL_DEFAULTZONE: http://eureka-server:8761/eureka/
+
   inventory-service:
     enabled: true
     image: event-driven-order-processing-system-inventory-service
@@ -57,12 +67,14 @@ services:
     port: 8083
     replicas: 1
     env:
+      JAVA_TOOL_OPTIONS: "-Xmx180m -Xms128m"
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/inventorydb
       SPRING_DATASOURCE_USERNAME: postgres
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: "6379"
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       EUREKA_CLIENT_SERVICE_URL_DEFAULTZONE: http://eureka-server:8761/eureka/
+
   notification-service:
     enabled: true
     image: event-driven-order-processing-system-notification-service
@@ -70,32 +82,39 @@ services:
     port: 8084
     replicas: 1
     env:
+      JAVA_TOOL_OPTIONS: "-Xmx180m -Xms128m"
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       EUREKA_CLIENT_SERVICE_URL_DEFAULTZONE: http://eureka-server:8761/eureka/
       SPRING_MAIL_HOST: smtp.gmail.com
       SPRING_MAIL_PORT: "587"
+
 postgres:
   enabled: true
   image: postgres:15-alpine
   port: 5432
   storage: 2Gi
   username: postgres
+
 redis:
   enabled: true
   image: redis:7-alpine
   port: 6379
+
 zookeeper:
   enabled: true
   image: confluentinc/cp-zookeeper:7.5.0
   port: 2181
   tickTime: 2000
+
 kafka:
   enabled: true
   image: confluentinc/cp-kafka:7.5.0
   port: 9092
   brokerId: 1
   replicationFactor: 1
+
 kafkaUi:
   enabled: false
   image: provectuslabs/kafka-ui:latest
   port: 8080
+
