@@ -13,8 +13,6 @@ spec:
       labels:
         app: zookeeper
     spec:
-      imagePullSecrets:
-        - name: ghcr-secret
       containers:
         - name: zookeeper
           image: {{ .Values.zookeeper.image }}
@@ -27,21 +25,23 @@ spec:
               value: {{ .Values.zookeeper.port | quote }}
             - name: ZOOKEEPER_TICK_TIME
               value: {{ .Values.zookeeper.tickTime | quote }}
+            - name: KAFKA_HEAP_OPTS
+              value: "-Xmx128M -Xms128M"
           readinessProbe:
             tcpSocket:
               port: client
-            initialDelaySeconds: 10
-            periodSeconds: 5
+            initialDelaySeconds: 15
+            periodSeconds: 10
           livenessProbe:
             tcpSocket:
               port: client
-            initialDelaySeconds: 20
-            periodSeconds: 10
+            initialDelaySeconds: 45
+            periodSeconds: 15
           resources:
             requests:
               cpu: 25m
-              memory: 64Mi
+              memory: 160Mi
             limits:
-              cpu: 100m
-              memory: 128Mi
+              cpu: 150m
+              memory: 256Mi
 {{- end }}

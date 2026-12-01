@@ -13,8 +13,6 @@ spec:
       labels:
         app: kafka
     spec:
-      imagePullSecrets:
-        - name: ghcr-secret
       containers:
         - name: kafka
           image: {{ .Values.kafka.image }}
@@ -27,12 +25,20 @@ spec:
               value: {{ .Values.kafka.brokerId | quote }}
             - name: KAFKA_ZOOKEEPER_CONNECT
               value: zookeeper:2181
+            - name: KAFKA_LISTENERS
+              value: PLAINTEXT://0.0.0.0:9092
             - name: KAFKA_ADVERTISED_LISTENERS
               value: PLAINTEXT://kafka:9092
             - name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR
               value: {{ .Values.kafka.replicationFactor | quote }}
+            - name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR
+              value: "1"
+            - name: KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR
+              value: "1"
             - name: KAFKA_AUTO_CREATE_TOPICS_ENABLE
               value: "true"
+            - name: KAFKA_HEAP_OPTS
+              value: "-Xmx320M -Xms256M"
           readinessProbe:
             tcpSocket:
               port: kafka
@@ -46,7 +52,7 @@ spec:
           resources:
             requests:
               cpu: 100m
-              memory: 256Mi
+              memory: 320Mi
             limits:
               cpu: 300m
               memory: 512Mi

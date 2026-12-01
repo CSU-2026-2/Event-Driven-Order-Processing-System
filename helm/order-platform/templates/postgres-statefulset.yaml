@@ -1,11 +1,9 @@
-
 {{- if .Values.postgres.enabled }}
 apiVersion: apps/v1
-kind: StatefulSet
+kind: Deployment
 metadata:
   name: postgres
 spec:
-  serviceName: postgres
   replicas: 1
   selector:
     matchLabels:
@@ -15,8 +13,6 @@ spec:
       labels:
         app: postgres
     spec:
-      imagePullSecrets:
-        - name: ghcr-secret
       containers:
         - name: postgres
           image: {{ .Values.postgres.image }}
@@ -60,19 +56,12 @@ spec:
               cpu: 50m
               memory: 128Mi
             limits:
-              cpu: 300m
-              memory: 384Mi
+              cpu: 200m
+              memory: 256Mi
       volumes:
+        - name: postgres-data
+          emptyDir: {}
         - name: postgres-init
           configMap:
             name: postgres-init
-  volumeClaimTemplates:
-    - metadata:
-        name: postgres-data
-      spec:
-        accessModes:
-          - ReadWriteOnce
-        resources:
-          requests:
-            storage: {{ .Values.postgres.storage }}
 {{- end }}
