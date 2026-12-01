@@ -1,4 +1,5 @@
-{{- if (index .Values.services "order-service").enabled }}
+{{- $service := index .Values.services "order-service" }}
+{{- if $service.enabled }}
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:

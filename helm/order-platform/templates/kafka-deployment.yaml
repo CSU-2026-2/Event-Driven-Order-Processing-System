@@ -13,6 +13,9 @@ spec:
       labels:
         app: kafka
     spec:
+      enableServiceLinks: false
+      imagePullSecrets:
+        - name: ghcr-secret
       containers:
         - name: kafka
           image: {{ .Values.kafka.image }}
