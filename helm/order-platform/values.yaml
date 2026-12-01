@@ -1,5 +1,5 @@
 global:
-  imageRegistry: ghcr.io/FL4KIIT
+  imageRegistry: ghcr.io/fl4kiit
   imagePullPolicy: IfNotPresent
   eurekaUrl: http://eureka-server:8761/eureka/
   kafkaBootstrapServers: kafka:9092
