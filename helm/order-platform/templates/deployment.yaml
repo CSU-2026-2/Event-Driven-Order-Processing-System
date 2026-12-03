@@ -62,24 +62,24 @@ spec:
             httpGet:
               path: /actuator/health
               port: http
-            initialDelaySeconds: 60
-            periodSeconds: 10
+            initialDelaySeconds: 90
+            periodSeconds: 15
             timeoutSeconds: 5
-            failureThreshold: 6
+            failureThreshold: 10
           livenessProbe:
             httpGet:
               path: /actuator/health
               port: http
-            initialDelaySeconds: 90
+            initialDelaySeconds: 180
             periodSeconds: 20
             timeoutSeconds: 5
-            failureThreshold: 3
+            failureThreshold: 5
           resources:
             requests:
-              cpu: 25m
-              memory: 128Mi
+              cpu: 50m
+              memory: 160Mi
             limits:
-              cpu: 150m
-              memory: 256Mi
+              cpu: 180m
+              memory: 280Mi
 {{- end }}
 {{- end }}
