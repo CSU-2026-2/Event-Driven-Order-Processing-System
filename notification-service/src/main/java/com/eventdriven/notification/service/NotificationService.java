@@ -10,11 +10,11 @@ import org.springframework.stereotype.Service;
 public class NotificationService {
 
     public void sendOrderCreatedNotification(Long orderId, String userId) {
-        log.info("📧 Sending 'Order Created' notification for Order #{} to User: {}", orderId, userId);
+        log.info("📧 [v2.0-GITOPS] Sending 'Order Created' notification for Order #{} to User: {}", orderId, userId);
         // In production: integrate with email service (SendGrid, AWS SES, etc.)
         // or SMS service (Twilio, AWS SNS, etc.)
-        simulateEmailSending(userId, "Order Created", 
-            String.format("Your order #%d has been created and is being processed.", orderId));
+        simulateEmailSending(userId, "Order Created [v2.0]", 
+            String.format("[v2.0-GITOPS] Your order #%d has been created and is being processed.", orderId));
     }
 
     public void sendPaymentSuccessNotification(Long orderId) {
