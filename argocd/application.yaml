@@ -1,0 +1,30 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: team2-order-platform
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: team2
+
+  source:
+    repoURL: 'https://github.com'
+    targetRevision: main
+    path: helm/order-platform
+    helm:
+      releaseName: team2-order-platform
+      valueFiles:
+        - values.yaml
+
+  destination:
+    server: 'https://default.svc'
+    namespace: team2-ns
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+
