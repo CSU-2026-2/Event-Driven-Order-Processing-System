@@ -5,6 +5,7 @@ import com.eventdriven.payment.entity.PaymentStatus;
 import com.eventdriven.payment.event.OrderCreatedEvent;
 import com.eventdriven.payment.event.PaymentFailedEvent;
 import com.eventdriven.payment.event.PaymentSucceededEvent;
+import com.eventdriven.payment.event.PaymentRefundRequestedEvent;
 import com.eventdriven.payment.repository.PaymentRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -26,17 +27,21 @@ public class PaymentService {
 
     @Transactional
     public void processPayment(OrderCreatedEvent event) {
-        log.info("Processing payment for order: {}", event.getOrderId());
+    log.info("Processing payment for order: {}", event.getOrderId());
 
-        Payment payment = Payment.builder()
-                .orderId(event.getOrderId())
-                .userId(event.getUserId())
-                .amount(event.getTotalAmount())
-                .status(PaymentStatus.PROCESSING)
-                .paymentMethod("CREDIT_CARD")
-                .build();
+    if (paymentRepository.findByOrderId(event.getOrderId()).isPresent()) {
+        log.warn("Payment already exists for order: {}. Skipping duplicate event.",
+                event.getOrderId());
+        return;
+    }
 
-        paymentRepository.save(payment);
+    Payment payment = Payment.builder()
+            .orderId(event.getOrderId())
+            .userId(event.getUserId())
+            .amount(event.getTotalAmount())
+            .status(PaymentStatus.PROCESSING)
+            .paymentMethod("CREDIT_CARD")
+            .build();
 
         // Simulate payment processing (90% success rate)
         boolean paymentSuccess = random.nextInt(100) < 90;
@@ -67,6 +72,31 @@ public class PaymentService {
             kafkaTemplate.send("payment-failed-topic", failedEvent);
             log.info("Payment failed for order: {}", event.getOrderId());
         }
+    }
+
+    @Transactional
+    public void refundPayment(PaymentRefundRequestedEvent event) {
+        Payment payment = paymentRepository.findByOrderId(event.getOrderId())
+                .orElseThrow(() -> new RuntimeException(
+                        "Payment not found for refund, order: " + event.getOrderId()));
+
+        if (payment.getStatus() == PaymentStatus.REFUNDED) {
+            log.info("Payment for order {} is already refunded. Skipping duplicate event.",
+                    event.getOrderId());
+            return;
+        }
+
+        if (payment.getStatus() != PaymentStatus.SUCCEEDED) {
+            log.warn("Cannot refund payment for order {}. Current status: {}. Reason: {}",
+                    event.getOrderId(), payment.getStatus(), event.getReason());
+            return;
+        }
+
+        payment.setStatus(PaymentStatus.REFUNDED);
+        paymentRepository.save(payment);
+
+        log.info("Payment for order {} successfully compensated. Reason: {}",
+                event.getOrderId(), event.getReason());
     }
 
     public Payment getPaymentByOrderId(Long orderId) {

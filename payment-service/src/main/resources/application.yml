@@ -1,4 +1,4 @@
-server:
+﻿server:
   port: 8082
 
 spring:
@@ -29,7 +29,7 @@ spring:
       value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
       properties:
         spring.json.trusted.packages: "*"
-        spring.json.type.mapping: OrderCreatedEvent:com.eventdriven.payment.event.OrderCreatedEvent
+        spring.json.type.mapping: OrderCreatedEvent:com.eventdriven.payment.event.OrderCreatedEvent,PaymentRefundRequestedEvent:com.eventdriven.payment.event.PaymentRefundRequestedEvent
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.springframework.kafka.support.serializer.JsonSerializer

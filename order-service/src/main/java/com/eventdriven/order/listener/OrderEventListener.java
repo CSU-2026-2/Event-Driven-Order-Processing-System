@@ -36,6 +36,6 @@ public class OrderEventListener {
     @KafkaListener(topics = "inventory-unavailable-topic", groupId = "order-service-group")
     public void handleInventoryUnavailable(InventoryUnavailableEvent event) {
         log.info("Received InventoryUnavailableEvent for order: {}", event.getOrderId());
-        orderService.updateOrderStatus(event.getOrderId(), OrderStatus.FAILED);
+        orderService.failOrderAndRequestRefund(event.getOrderId(), event.getReason());
     }
 }
