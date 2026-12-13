@@ -1,3 +1,4 @@
+
 package com.eventdriven.inventory.service;
 
 import com.eventdriven.inventory.entity.Inventory;
@@ -17,25 +18,15 @@ import org.springframework.transaction.annotation.Transactional;
 public class InventoryService {
 
     private final InventoryRepository inventoryRepository;
+    private final InventoryReservationTransaction reservationTransaction;
     private final KafkaTemplate<String, Object> kafkaTemplate;
 
-    @Transactional
     @CacheEvict(value = "inventory", allEntries = true)
     public void reserveInventory(OrderCreatedEvent event) {
         log.info("Reserving inventory for order: {}", event.getOrderId());
 
         try {
-            for (OrderItemEvent item : event.getItems()) {
-                Inventory inventory = inventoryRepository.findByProductId(item.getProductId())
-                        .orElseThrow(() -> new RuntimeException("Product not found: " + item.getProductId()));
-
-                if (!inventory.hasAvailableStock(item.getQuantity())) {
-                    throw new RuntimeException("Insufficient stock for product: " + item.getProductName());
-                }
-
-                inventory.reserveStock(item.getQuantity());
-                inventoryRepository.save(inventory);
-            }
+            reservationTransaction.reserve(event);
 
             InventoryReservedEvent reservedEvent = InventoryReservedEvent.builder()
                     .orderId(event.getOrderId())
@@ -49,7 +40,9 @@ public class InventoryService {
 
             InventoryUnavailableEvent unavailableEvent = InventoryUnavailableEvent.builder()
                     .orderId(event.getOrderId())
-                    .reason(e.getMessage())
+                    .reason(e.getMessage() != null
+                            ? e.getMessage()
+                            : "Inventory reservation failed")
                     .build();
 
             kafkaTemplate.send("inventory-unavailable-topic", unavailableEvent);
@@ -59,20 +52,24 @@ public class InventoryService {
     @Cacheable(value = "inventory", key = "#productId")
     public Inventory getInventoryByProductId(String productId) {
         return inventoryRepository.findByProductId(productId)
-                .orElseThrow(() -> new RuntimeException("Product not found: " + productId));
+                .orElseThrow(() -> new RuntimeException(
+                        "Product not found: " + productId));
     }
 
     @Transactional
     @CacheEvict(value = "inventory", key = "#productId")
     public Inventory updateStock(String productId, Integer quantity) {
         Inventory inventory = getInventoryByProductId(productId);
-        inventory.setAvailableQuantity(inventory.getAvailableQuantity() + quantity);
+        inventory.setAvailableQuantity(
+                inventory.getAvailableQuantity() + quantity);
         return inventoryRepository.save(inventory);
     }
 
     @Transactional
     @CacheEvict(value = "inventory", allEntries = true)
-    public Inventory createOrUpdateInventory(String productId, String productName, Integer quantity) {
+    public Inventory createOrUpdateInventory(
+            String productId, String productName, Integer quantity) {
+
         Inventory inventory = inventoryRepository.findByProductId(productId)
                 .orElse(Inventory.builder()
                         .productId(productId)
@@ -81,7 +78,8 @@ public class InventoryService {
                         .reservedQuantity(0)
                         .build());
 
-        inventory.setAvailableQuantity(inventory.getAvailableQuantity() + quantity);
+        inventory.setAvailableQuantity(
+                inventory.getAvailableQuantity() + quantity);
         return inventoryRepository.save(inventory);
     }
 }

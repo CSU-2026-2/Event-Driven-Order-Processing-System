@@ -1,4 +1,4 @@
-server:
+﻿server:
   port: 8081
 
 spring:
@@ -39,7 +39,7 @@ spring:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
       properties:
-        spring.json.type.mapping: OrderCreatedEvent:com.eventdriven.order.event.OrderCreatedEvent
+        spring.json.type.mapping: OrderCreatedEvent:com.eventdriven.order.event.OrderCreatedEvent,PaymentRefundRequestedEvent:com.eventdriven.order.event.PaymentRefundRequestedEvent
 
 eureka:
   client:

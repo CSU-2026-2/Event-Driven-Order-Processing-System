@@ -1,6 +1,7 @@
 package com.eventdriven.payment.listener;
 
 import com.eventdriven.payment.event.OrderCreatedEvent;
+import com.eventdriven.payment.event.PaymentRefundRequestedEvent;
 import com.eventdriven.payment.service.PaymentService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -18,5 +19,11 @@ public class PaymentEventListener {
     public void handleOrderCreated(OrderCreatedEvent event) {
         log.info("Received OrderCreatedEvent for order: {}", event.getOrderId());
         paymentService.processPayment(event);
+    }
+
+    @KafkaListener(topics = "payment-refund-requested-topic", groupId = "payment-service-group")
+    public void handlePaymentRefundRequested(PaymentRefundRequestedEvent event) {
+        log.info("Received PaymentRefundRequestedEvent for order: {}", event.getOrderId());
+        paymentService.refundPayment(event);
     }
 }

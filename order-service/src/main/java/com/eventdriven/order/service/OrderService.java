@@ -1,3 +1,4 @@
+
 package com.eventdriven.order.service;
 
 import com.eventdriven.order.dto.*;
@@ -6,6 +7,7 @@ import com.eventdriven.order.entity.OrderItem;
 import com.eventdriven.order.entity.OrderStatus;
 import com.eventdriven.order.event.OrderCreatedEvent;
 import com.eventdriven.order.event.OrderItemEvent;
+import com.eventdriven.order.event.PaymentRefundRequestedEvent;
 import com.eventdriven.order.repository.OrderRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -54,12 +56,12 @@ public class OrderService {
 
             order.addItem(item);
         }
+
         order.setTotalAmount(totalAmount);
 
         Order savedOrder = orderRepository.save(order);
         log.info("Order created with ID: {}", savedOrder.getId());
 
-        // Publish OrderCreatedEvent to Kafka
         publishOrderCreatedEvent(savedOrder);
 
         return mapToOrderResponse(savedOrder);
@@ -68,14 +70,18 @@ public class OrderService {
     @Cacheable(value = "orders", key = "#orderId")
     public OrderResponse getOrderById(Long orderId) {
         log.info("Fetching order with ID: {}", orderId);
+
         Order order = orderRepository.findById(orderId)
-                .orElseThrow(() -> new RuntimeException("Order not found with ID: " + orderId));
+                .orElseThrow(() -> new RuntimeException(
+                        "Order not found with ID: " + orderId));
+
         return mapToOrderResponse(order);
     }
 
     @Cacheable(value = "orders", key = "#userId")
     public List<OrderResponse> getOrdersByUserId(String userId) {
         log.info("Fetching orders for user: {}", userId);
+
         return orderRepository.findByUserId(userId).stream()
                 .map(this::mapToOrderResponse)
                 .collect(Collectors.toList());
@@ -85,10 +91,52 @@ public class OrderService {
     @CacheEvict(value = "orders", allEntries = true)
     public void updateOrderStatus(Long orderId, OrderStatus status) {
         log.info("Updating order {} status to {}", orderId, status);
+
         Order order = orderRepository.findById(orderId)
-                .orElseThrow(() -> new RuntimeException("Order not found with ID: " + orderId));
+                .orElseThrow(() -> new RuntimeException(
+                        "Order not found with ID: " + orderId));
+
         order.setStatus(status);
         orderRepository.save(order);
+    }
+
+    @Transactional
+    @CacheEvict(value = "orders", allEntries = true)
+    public void failOrderAndRequestRefund(Long orderId, String reason) {
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new RuntimeException(
+                        "Order not found with ID: " + orderId));
+
+        if (order.getStatus() == OrderStatus.CONFIRMED
+                || order.getStatus() == OrderStatus.CANCELLED) {
+            log.warn("Cannot compensate order {} with status {}",
+                    orderId, order.getStatus());
+            return;
+        }
+
+        if (order.getStatus() == OrderStatus.FAILED) {
+            log.warn(
+                    "Order {} is already FAILED. Retrying payment compensation.",
+                    orderId);
+        } else {
+            order.setStatus(OrderStatus.FAILED);
+            orderRepository.save(order);
+        }
+
+        PaymentRefundRequestedEvent event =
+                PaymentRefundRequestedEvent.builder()
+                        .orderId(orderId)
+                        .reason(reason)
+                        .build();
+
+        kafkaTemplate.send(
+                "payment-refund-requested-topic",
+                orderId.toString(),
+                event);
+
+        log.info(
+                "Order {} marked as FAILED. Payment refund requested. Reason: {}",
+                orderId, reason);
     }
 
     private void publishOrderCreatedEvent(Order order) {
@@ -109,7 +157,9 @@ public class OrderService {
                 .build();
 
         kafkaTemplate.send("order-created-topic", event);
-        log.info("Published OrderCreatedEvent for order: {}", order.getId());
+
+        log.info("Published OrderCreatedEvent for order: {}",
+                order.getId());
     }
 
     private OrderResponse mapToOrderResponse(Order order) {

@@ -15,4 +15,12 @@ public class KafkaTopicConfig {
                 .replicas(1)
                 .build();
     }
+
+    @Bean
+    public NewTopic paymentRefundRequestedTopic() {
+        return TopicBuilder.name("payment-refund-requested-topic")
+                .partitions(3)
+                .replicas(1)
+                .build();
+    }
 }
