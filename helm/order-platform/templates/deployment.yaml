@@ -30,6 +30,8 @@ spec:
           env:
             - name: SERVER_PORT
               value: {{ $service.port | quote }}
+            - name: EUREKA_INSTANCE_PREFER_IP_ADDRESS
+              value: "true"
             - name: SPRING_DATASOURCE_PASSWORD
               valueFrom:
                 secretKeyRef:
