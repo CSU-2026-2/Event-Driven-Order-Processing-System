@@ -9,6 +9,7 @@ metadata:
     app: {{ $name }}
 spec:
   replicas: {{ $service.replicas }}
+  revisionHistoryLimit: 2
   selector:
     matchLabels:
       app: {{ $name }}
@@ -78,10 +79,10 @@ spec:
             failureThreshold: 5
           resources:
             requests:
-              cpu: 50m
-              memory: 180Mi
+              cpu: 60m
+              memory: 200Mi
             limits:
-              cpu: 150m
-              memory: 360Mi
+              cpu: 190m
+              memory: 420Mi
 {{- end }}
 {{- end }}
