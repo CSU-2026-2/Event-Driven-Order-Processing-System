@@ -1,402 +1,136 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import nave from './assets/imperial-nave.jpg'
+import guard from './assets/imperial-guard.jpg'
+import parchment from './assets/parchment.jpg'
+import './index.css'
 
-const API = ''
-
-const money = (value) => {
-  const number = Number(value ?? 0)
-  return Number.isFinite(number)
-    ? new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'USD' }).format(number)
-    : '—'
+const money = (v) => {
+  const n = Number(v ?? 0)
+  return Number.isFinite(n) ? new Intl.NumberFormat('ru-RU',{style:'currency',currency:'EUR',maximumFractionDigits:2}).format(n) : '—'
 }
-
-const dateTime = (value) => {
-  if (!value) return '—'
-  const date = new Date(value)
-  return Number.isNaN(date.getTime())
-    ? String(value)
-    : new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' }).format(date)
+const dateTime = (v) => {
+  if (!v) return '—'
+  const d = new Date(v)
+  return Number.isNaN(d.getTime()) ? String(v) : new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'short'}).format(d)
 }
-
-const statusLabels = {
-  PENDING: 'Ожидает обработки',
-  CREATED: 'Создан',
-  PAYMENT_PROCESSING: 'Обработка платежа',
-  PAYMENT_CONFIRMED: 'Платёж подтверждён',
-  PAYMENT_SUCCEEDED: 'Платёж выполнен',
-  INVENTORY_RESERVED: 'Товар зарезервирован',
-  CONFIRMED: 'Подтверждён',
-  FAILED: 'Ошибка',
-  CANCELLED: 'Отменён',
-  SUCCEEDED: 'Успешно',
-  SUCCESS: 'Успешно',
-  PROCESSING: 'В обработке',
-  DECLINED: 'Отклонён',
-  UNKNOWN: 'Неизвестный статус'
+const statusText = {
+  PENDING:'Ожидает', CREATED:'Создан', PROCESSING:'В обработке', PAYMENT_PROCESSING:'Платёж обрабатывается',
+  PAYMENT_CONFIRMED:'Платёж подтверждён', PAYMENT_SUCCEEDED:'Оплачен', INVENTORY_RESERVED:'Зарезервирован',
+  CONFIRMED:'Подтверждён', FAILED:'Ошибка', CANCELLED:'Отменён', SUCCEEDED:'Успешно',
+  SUCCESS:'Успешно', REFUNDED:'Возвращён', DECLINED:'Отклонён'
 }
-
-const statusClass = (status) => String(status || 'UNKNOWN').toLowerCase().replaceAll('_', '-')
-const readable = (status) => statusLabels[String(status || 'UNKNOWN').toUpperCase()] || String(status || 'UNKNOWN').replaceAll('_', ' ')
-
-const errorLabels = {
-  'Failed to fetch': 'Не удалось связаться с сервером. Проверьте, запущен ли API Gateway.',
-  'Could not load orders': 'Не удалось загрузить заказы.',
-  'Could not create order': 'Не удалось создать заказ.',
-  'Could not load inventory item': 'Не удалось загрузить данные о товаре.',
-  'Could not load payment': 'Не удалось загрузить информацию о платеже.',
-  'Login failed': 'Не удалось войти в систему.',
-  'The authentication response did not contain a token': 'Сервер не вернул токен авторизации.',
-  'Request failed (400)': 'Некорректный запрос. Проверьте введённые данные.',
-  'Request failed (401)': 'Сессия истекла или токен недействителен. Войдите снова.',
-  'Request failed (403)': 'Недостаточно прав для выполнения операции.',
-  'Request failed (404)': 'Запрашиваемая запись не найдена.',
-  'Request failed (500)': 'Внутренняя ошибка сервера.'
+const label = (v) => statusText[String(v || 'UNKNOWN').toUpperCase()] || String(v || 'Неизвестно').replaceAll('_',' ')
+const statusKind = (v) => {
+  const s=String(v||'').toUpperCase()
+  if (['CONFIRMED','SUCCEEDED','SUCCESS','PAYMENT_SUCCEEDED','REFUNDED'].includes(s)) return 'good'
+  if (['FAILED','CANCELLED','DECLINED'].includes(s)) return 'bad'
+  return 'pending'
 }
-
-const localizeError = (message) => errorLabels[message] || message || 'Произошла непредвиденная ошибка.'
-
-async function request(path, { token, ...options } = {}) {
-  const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) }
-  if (token) headers.Authorization = `Bearer ${token}`
-  const response = await fetch(`${API}${path}`, { ...options, headers })
-  const raw = await response.text()
-  let data = null
-  try { data = raw ? JSON.parse(raw) : null } catch { data = raw }
-
-  if (!response.ok) {
-    const message = typeof data === 'string'
-      ? data
-      : data?.message || data?.error || `Request failed (${response.status})`
-    const error = new Error(localizeError(message))
-    error.status = response.status
-    throw error
-  }
+const localError = (e) => {
+  const s=e?.message||''
+  if (s==='Failed to fetch') return 'Нет соединения с API Gateway. Проверьте, запущены ли сервисы.'
+  if (s.includes('(401)')) return 'Сессия истекла. Войдите в систему заново.'
+  if (s.includes('(403)')) return 'Недостаточно прав для этой операции.'
+  if (s.includes('(404)')) return 'Запись не найдена.'
+  if (s.includes('(500)')) return 'Внутренняя ошибка сервера.'
+  return s || 'Не удалось выполнить операцию.'
+}
+async function api(path,{token,...opts}={}) {
+  const headers={'Content-Type':'application/json',...(opts.headers||{})}
+  if(token) headers.Authorization=`Bearer ${token}`
+  const r=await fetch(path,{...opts,headers})
+  const raw=await r.text()
+  let data=null
+  try{data=raw?JSON.parse(raw):null}catch{data=raw}
+  if(!r.ok){const e=new Error(typeof data==='string'?data:data?.message||data?.error||`Request failed (${r.status})`);e.status=r.status;throw e}
   return data
 }
-
-function Status({ value }) {
-  return <span className={`status status-${statusClass(value)}`}><i />{readable(value)}</span>
+function Emblem({small=false}){return <span className={`emblem ${small?'emblem-small':''}`}>✠</span>}
+function PanelTitle({icon='✠',title,sub,action}){return <div className="panel-title"><span className="panel-icon">{icon}</span><div className="panel-title-copy"><h2>{title}</h2>{sub&&<small>{sub}</small>}</div>{action&&<div className="panel-action">{action}</div>}</div>}
+function SealStatus({value}){const kind=statusKind(value);return <span className={`seal-status ${kind}`}><i/>{label(value)}</span>}
+function Metric({icon,title,value,trend,kind='gold',spark}){return <article className={`metric ${kind}`}><div className="metric-icon">{icon}</div><div className="metric-content"><span>{title}</span><strong>{value}</strong><small className={trend?.startsWith('▼')?'negative':'positive'}>{trend||'● оперативная сводка'}</small></div><div className="sparkline">{spark||'▁▂▁▄▃▅▄▆▅▇'}</div></article>}
+function Empty({children='Записей пока нет'}){return <div className="empty">{children}</div>}
+function OrderRows({orders,limit}) {
+ const rows=limit?orders.slice(0,limit):orders
+ if(!rows.length)return <Empty>Заказы не обнаружены. Новые записи появятся после создания заявки.</Empty>
+ return <div className="table-scroll"><table className="gothic-table"><thead><tr><th>Заказ</th><th>Состав поставки</th><th>Сумма</th><th>Статус</th><th>Дата</th></tr></thead><tbody>{rows.map(o=><tr key={o.id}><td><b>#{o.id}</b><small>{o.userId||'Текущий пользователь'}</small></td><td>{(o.items||[]).map((it,i)=><div key={it.id??i}>{it.productName||it.productId} × {it.quantity}</div>)}</td><td className="money">{money(o.totalAmount)}</td><td><SealStatus value={o.status}/></td><td>{dateTime(o.createdAt)}</td></tr>)}</tbody></table></div>
 }
-
-function Metric({ label, value, note, icon }) {
-  return (
-    <article className="metric-card">
-      <div className="metric-top"><span>{label}</span><span className="metric-icon">{icon}</span></div>
-      <strong>{value}</strong>
-      <small>{note}</small>
-    </article>
-  )
+function Login({onLogin}) {
+ const [username,setUsername]=useState('user123'),[busy,setBusy]=useState(false),[error,setError]=useState('')
+ const submit=async e=>{e.preventDefault();setBusy(true);setError('');try{await onLogin(username)}catch(err){setError(localError(err))}finally{setBusy(false)}}
+ return <div className="login-screen"><div className="login-visual" style={{backgroundImage:`linear-gradient(90deg,#090806cc,#09080655),url(${nave})`}}><div className="login-crest">✠</div><div className="login-visual-title">ORDERFLOW<small>IMPERIAL SUPPLY CONTROL</small></div><p>IN THE GRIM DARKNESS<br/>OF THE FAR FUTURE<br/>THERE IS ONLY ORDER</p></div><form className="login-box" onSubmit={submit}><Emblem/><div className="gold-kicker">ADEPTUS ADMINISTRATUM</div><h1>Доступ к системе</h1><p>Предъявите учётные данные для доступа к командному центру снабжения.</p><label>ИМЯ ПОЛЬЗОВАТЕЛЯ</label><input value={username} onChange={e=>setUsername(e.target.value)} autoComplete="username" required/>{error&&<div className="form-error">{error}</div>}<button className="imperial-button" disabled={busy}>{busy?'ПРОВЕРКА ДОПУСКА…':'ВОЙТИ В СИСТЕМУ'} <b>→</b></button><small className="login-note">ДЕМОНСТРАЦИОННЫЙ ДОСТУП · JWT</small></form></div>
 }
-
-function Empty({ title, description }) {
-  return <div className="empty-state"><div className="empty-icon">⌕</div><strong>{title}</strong><p>{description}</p></div>
+export default function App(){
+ const [token,setToken]=useState(()=>localStorage.getItem('token')||'')
+ const [username,setUsername]=useState(()=>localStorage.getItem('username')||'')
+ const [page,setPage]=useState('dashboard'),[orders,setOrders]=useState([]),[loading,setLoading]=useState(false)
+ const [error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[mobile,setMobile]=useState(false)
+ const [productId,setProductId]=useState('PROD-001'),[productName,setProductName]=useState('Тестовый товар'),[qty,setQty]=useState('1'),[price,setPrice]=useState('100')
+ const [inventoryId,setInventoryId]=useState('PROD-001'),[inventory,setInventory]=useState(null),[inventoryError,setInventoryError]=useState('')
+ const [orderId,setOrderId]=useState(''),[payment,setPayment]=useState(null),[paymentError,setPaymentError]=useState('')
+ const [health,setHealth]=useState('UNKNOWN')
+ const loadOrders=useCallback(async()=>{
+  if(!token)return
+  setLoading(true);setError('')
+  try{const data=await api('/api/orders/user',{token});setOrders(Array.isArray(data)?data:[]);setHealth('ONLINE')}
+  catch(e){setError(localError(e));setHealth('ATTENTION');if(e.status===401){localStorage.removeItem('token');localStorage.removeItem('username');setToken('');setUsername('')}}
+  finally{setLoading(false)}
+ },[token])
+ useEffect(()=>{if(token)loadOrders()},[token,loadOrders])
+ const login=async name=>{const res=await api('/auth/login',{method:'POST',body:JSON.stringify({username:name.trim(),password:''})});if(!res?.token)throw new Error('Сервер не вернул JWT');localStorage.setItem('token',res.token);localStorage.setItem('username',name.trim());setUsername(name.trim());setToken(res.token)}
+ const logout=()=>{localStorage.removeItem('token');localStorage.removeItem('username');setToken('');setUsername('');setOrders([]);setPage('dashboard')}
+ const stats=useMemo(()=>({total:orders.length,success:orders.filter(o=>o.status==='CONFIRMED').length,failed:orders.filter(o=>['FAILED','CANCELLED'].includes(o.status)).length,active:orders.filter(o=>!['CONFIRMED','FAILED','CANCELLED'].includes(o.status)).length,revenue:orders.reduce((a,o)=>a+(Number(o.totalAmount)||0),0)}),[orders])
+ const createOrder=async e=>{e.preventDefault();const n=Number(qty),p=Number(price);if(!productId.trim()||!productName.trim()||!Number.isInteger(n)||n<1||!Number.isFinite(p)||p<=0){setNotice('Проверьте ID, название, количество и цену.');return}setBusy(true);setNotice('');try{const d=await api('/api/orders',{token,method:'POST',body:JSON.stringify({items:[{productId:productId.trim(),productName:productName.trim(),quantity:n,price:p}]})});setNotice(`Заявка №${d?.id??''} передана в обработку.`);await loadOrders();setPage('orders')}catch(e){setNotice(localError(e))}finally{setBusy(false)}}
+ const searchInventory=async e=>{e.preventDefault();setInventory(null);setInventoryError('');try{setInventory(await api(`/api/inventory/${encodeURIComponent(inventoryId.trim())}`,{token}))}catch(e){setInventoryError(localError(e))}}
+ const searchPayment=async e=>{e.preventDefault();setPayment(null);setPaymentError('');try{setPayment(await api(`/api/payments/order/${encodeURIComponent(orderId.trim())}`,{token}))}catch(e){setPaymentError(localError(e))}}
+ const nav=[['dashboard','♜','Dashboard'],['orders','▤','Orders'],['payments','▣','Payments'],['inventory','▦','Inventory'],['compensation','⟳','Compensation'],['system','⚙','System']]
+ const recent=useMemo(()=>orders.slice().sort((a,b)=>new Date(b.createdAt||0)-new Date(a.createdAt||0)),[orders])
+ const open=(p)=>{setPage(p);setMobile(false);setNotice('')}
+ if(!token)return <Login onLogin={login}/>
+ return <div className="war-shell">
+  <aside className={`war-sidebar ${mobile?'show':''}`}>
+   <div className="brand-block"><div className="brand-eagle">✠</div><div className="brand-name">ORDERFLOW</div><div className="brand-sub">IMPERIAL SUPPLY CONTROL</div></div>
+   <nav className="war-nav">{nav.map(([id,ico,name])=><button key={id} onClick={()=>open(id)} className={page===id?'selected':''}><span>{ico}</span>{name}</button>)}</nav>
+   <div className="sidebar-guard" style={{backgroundImage:`linear-gradient(0deg,#080705 0%,transparent 35%),url(${guard})`}}/>
+   <div className="sidebar-motto">THE EMPEROR<br/>PROVIDES</div>
+  </aside>
+  {mobile&&<button className="mobile-shade" onClick={()=>setMobile(false)} aria-label="Закрыть меню"/>}
+  <main className="war-main">
+   <header className="war-topbar" style={{backgroundImage:`linear-gradient(90deg,#090806ee,#09080666),url(${nave})`}}><button className="hamburger" onClick={()=>setMobile(true)}>☰</button><div className="top-spacer"/><div className="online-indicator"><i className={health==='ONLINE'?'':'warn'}/>{health==='ONLINE'?'System Online':health==='ATTENTION'?'System Attention':'System Ready'}</div><div className="top-date">◷ {new Date().toLocaleString('ru-RU',{dateStyle:'medium',timeStyle:'short'})}</div><button className="user-menu" onClick={logout}><span>✠</span><b>{username}<small>Administrator</small></b><i>⌄</i></button></header>
+   <div className="war-content">
+    {error&&<div className="war-alert"><b>⚠ SYSTEM ALERT</b><span>{error}</span><button onClick={()=>setError('')}>×</button></div>}
+    {notice&&<div className="war-notice">{notice}<button onClick={()=>setNotice('')}>×</button></div>}
+    {page==='dashboard'&&<>
+     <div className="metrics-row">
+      <Metric icon="▤" title="Total Orders" value={stats.total.toLocaleString('ru-RU')} trend="● зарегистрировано" kind="gold"/>
+      <Metric icon="☠" title="Success Rate" value={`${stats.total?((stats.success/stats.total)*100).toFixed(1):'0.0'}%`} trend={`${stats.success} подтверждено`} kind="green" spark="▁▂▃▃▄▅▆▅▇"/>
+      <Metric icon="◈" title="Total Revenue" value={money(stats.revenue)} trend="сумма заказов" kind="gold" spark="▁▂▂▄▃▅▆▇▇"/>
+      <Metric icon="▧" title="Active Orders" value={stats.active} trend={`${stats.failed} требуют внимания`} kind="red" spark="▂▃▂▄▃▅▄▆▃"/>
+     </div>
+     <div className="dashboard-layout">
+      <div className="main-column">
+       <section className="war-panel flow-panel"><PanelTitle icon="✠" title="Order Flow" sub="Логистический контур обработки заказов"/><div className="flow-content"><div className="flow-legend"><span><i className="dot gold"/>Orders</span><span><i className="dot red"/>Payments</span><span><i className="dot green"/>Completed</span></div><div className="flow-map"><div className="map-world">✧</div><svg viewBox="0 0 650 260" preserveAspectRatio="none"><path d="M25 170 Q140 5 255 130 T620 100"/><path className="red-path" d="M25 170 Q140 250 255 130 T620 100"/><path className="green-path" d="M25 170 Q300 210 620 100"/></svg>{Array.from({length:18},(_,i)=><i key={i} className="map-star" style={{left:`${7+(i*37)%86}%`,top:`${14+(i*53)%72}%`}}/>)}</div></div></section>
+       <div className="bottom-panels">
+        <section className="war-panel inventory-panel"><PanelTitle icon="▦" title="Munitorum Inventory" sub="Складские резервы"/><div className="mini-table"><div><b>Product</b><b>In Stock</b><b>Reserved</b><b>Available</b></div><p>Для просмотра остатков откройте Inventory.</p><button onClick={()=>open('inventory')}>ОТКРЫТЬ СКЛАД →</button></div></section>
+        <section className="war-panel treasury-panel"><PanelTitle icon="▣" title="Treasury" sub="Сводка казначейства"/><div className="treasury-amount">{money(stats.revenue)}</div><div className="treasury-trend">▲ {stats.total?((stats.success/stats.total)*100).toFixed(1):'0.0'}% подтверждено</div><button className="red-button" onClick={()=>open('payments')}>View Details →</button></section>
+       </div>
+      </div>
+      <div className="right-column">
+       <section className="war-panel system-panel"><PanelTitle icon="⚙" title="System Status"/><div className={`system-state ${health==='ATTENTION'?'attention':''}`}><b>{health==='ATTENTION'?'⚠':'✓'}</b><strong>{health==='ATTENTION'?'Attention':'Operational'}</strong></div><p>{health==='ATTENTION'?'Проверьте доступность API Gateway и сервисов.':'Сервисы доступны, авторизация активна.'}</p></section>
+       <section className="war-panel critical-panel"><PanelTitle icon="⚠" title="Critical Alerts"/>{stats.failed?<p>{stats.failed} заказ(ов) завершились ошибкой или отменой.</p>:<p>Критических сигналов по загруженным заказам нет.</p>}<button onClick={()=>open('compensation')}>ПРОВЕРИТЬ КОМПЕНСАЦИИ →</button></section>
+       <section className="war-panel activity-panel"><PanelTitle icon="▣" title="Recent Activity"/>{recent.length?<div className="activity-list">{recent.slice(0,5).map((o,i)=><div key={o.id}><i className={statusKind(o.status)}>{statusKind(o.status)==='good'?'✓':statusKind(o.status)==='bad'?'⚠':'•'}</i><span>Заказ #{o.id} — {label(o.status)}</span><time>{dateTime(o.createdAt)}</time></div>)}</div>:<Empty>Нет зарегистрированных событий</Empty>}<button className="view-all" onClick={()=>open('orders')}>View all →</button></section>
+       <div className="parchment-quote" style={{backgroundImage:`linear-gradient(#c7a779bb,#c7a779bb),url(${parchment})`}}><div>✠</div><b>IN THE GRIM DARKNESS<br/>OF THE FAR FUTURE<br/>THERE IS ONLY ORDER</b></div>
+      </div>
+     </div>
+    </>}
+    {page==='orders'&&<><PageHeading title="Orders" subtitle="Реестр заказов и новые заявки"/><section className="war-panel form-panel"><PanelTitle icon="▤" title="New Supply Order" sub="Создание заказа"/><form className="war-form" onSubmit={createOrder}><label>PRODUCT ID<input value={productId} onChange={e=>setProductId(e.target.value)} required/></label><label>PRODUCT NAME<input value={productName} onChange={e=>setProductName(e.target.value)} required/></label><label>QUANTITY<input type="number" min="1" value={qty} onChange={e=>setQty(e.target.value)} required/></label><label>UNIT PRICE<input type="number" min=".01" step=".01" value={price} onChange={e=>setPrice(e.target.value)} required/></label><button className="imperial-button" disabled={busy}>CREATE ORDER →</button></form></section><section className="war-panel"><PanelTitle icon="▤" title="Order Registry" sub={`${orders.length} записей`} action={<button className="small-gold-button" onClick={loadOrders}>↻ Refresh</button>}/><OrderRows orders={orders}/></section></>}
+    {page==='payments'&&<><PageHeading title="Payments" subtitle="Платёжные операции и история компенсаций"/><section className="war-panel form-panel"><PanelTitle icon="▣" title="Payment Lookup" sub="Поиск платежа по ID заказа"/><form className="lookup-form" onSubmit={searchPayment}><label>ORDER ID<input value={orderId} onChange={e=>setOrderId(e.target.value)} placeholder="Например, 3" required/></label><button className="imperial-button">SEARCH PAYMENT →</button></form>{paymentError&&<div className="form-error">{paymentError}</div>}{payment&&<div className="record-card"><h3>Payment #{payment.id}</h3><SealStatus value={payment.status}/><div className="record-grid"><span>Order ID <b>{payment.orderId}</b></span><span>Amount <b>{money(payment.amount)}</b></span><span>Method <b>{payment.paymentMethod||'—'}</b></span><span>Transaction <b>{payment.transactionId||'—'}</b></span><span>Reason <b>{payment.failureReason||'—'}</b></span><span>Updated <b>{dateTime(payment.updatedAt)}</b></span></div></div>}</section></>}
+    {page==='inventory'&&<><PageHeading title="Inventory" subtitle="Munitorum — контроль складских запасов"/><section className="war-panel form-panel"><PanelTitle icon="▦" title="Inventory Search" sub="Поиск складской записи по ID товара"/><form className="lookup-form" onSubmit={searchInventory}><label>PRODUCT ID<input value={inventoryId} onChange={e=>setInventoryId(e.target.value)} placeholder="PROD-001" required/></label><button className="imperial-button">SEARCH STOCK →</button></form>{inventoryError&&<div className="form-error">{inventoryError}</div>}{inventory&&<div className="stock-record"><h3>{inventory.productName||inventory.productId}</h3><div className="stock-numbers"><span>IN STOCK <b>{Number(inventory.availableQuantity||0)+Number(inventory.reservedQuantity||0)}</b></span><span>RESERVED <b>{inventory.reservedQuantity??'—'}</b></span><span>AVAILABLE <b>{inventory.availableQuantity??'—'}</b></span></div></div>}</section></>}
+    {page==='compensation'&&<><PageHeading title="Compensation" subtitle="Saga compensation — контроль возврата платежей"/><section className="war-panel"><PanelTitle icon="⟳" title="Failed Orders & Refunds" sub="Заказы, требующие компенсации"/><OrderRows orders={orders.filter(o=>['FAILED','CANCELLED'].includes(o.status))}/></section><section className="war-panel compensation-note"><b>COMPENSATION FLOW</b><p>При неуспешном резервировании товара заказ переводится в ошибочное состояние, а событие компенсации передаётся платёжному сервису через Kafka. Фактический статус возврата проверяется в разделе Payments.</p><button className="imperial-button" onClick={()=>open('payments')}>OPEN PAYMENT REGISTER →</button></section></>}
+    {page==='system'&&<><PageHeading title="System" subtitle="Состояние контура OrderFlow"/><div className="system-grid"><section className="war-panel"><PanelTitle icon="⚙" title="API Gateway"/><div className="system-state"><b>{health==='ONLINE'?'✓':'!'}</b><strong>{health==='ONLINE'?'Operational':'Not verified'}</strong></div><p>Доступность подтверждается успешным запросом списка заказов.</p><button className="small-gold-button" onClick={loadOrders}>ПРОВЕРИТЬ СОЕДИНЕНИЕ</button></section><section className="war-panel"><PanelTitle icon="♜" title="Session"/><p>Пользователь: <b>{username}</b></p><p>Механизм авторизации: <b>JWT</b></p><button className="red-button" onClick={logout}>ЗАВЕРШИТЬ СЕАНС</button></section></div></>}
+    <footer className="war-footer"><span>ORDERFLOW · IMPERIAL SUPPLY CONTROL</span><span>СЛУЖИТЬ. ПОСТАВЛЯТЬ. ИСПОЛНЯТЬ.</span></footer>
+   </div>
+  </main>
+ </div>
 }
-
-export default function App() {
-  const [token, setToken] = useState(() => localStorage.getItem('token') || '')
-  const [username, setUsername] = useState(() => localStorage.getItem('username') || '')
-  const [loginName, setLoginName] = useState('user123')
-  const [activePage, setActivePage] = useState('dashboard')
-  const [orders, setOrders] = useState([])
-  const [loadingOrders, setLoadingOrders] = useState(false)
-  const [pageError, setPageError] = useState('')
-  const [notice, setNotice] = useState('')
-  const [loginError, setLoginError] = useState('')
-  const [submitting, setSubmitting] = useState(false)
-
-  const [productId, setProductId] = useState('PROD-001')
-  const [productName, setProductName] = useState('Тестовый товар')
-  const [quantity, setQuantity] = useState('1')
-  const [price, setPrice] = useState('100.00')
-
-  const [inventoryId, setInventoryId] = useState('PROD-001')
-  const [inventory, setInventory] = useState(null)
-  const [inventoryLoading, setInventoryLoading] = useState(false)
-  const [inventoryError, setInventoryError] = useState('')
-
-  const [paymentOrderId, setPaymentOrderId] = useState('')
-  const [payment, setPayment] = useState(null)
-  const [paymentLoading, setPaymentLoading] = useState(false)
-  const [paymentError, setPaymentError] = useState('')
-
-  const loadOrders = useCallback(async () => {
-    if (!token) return
-    setLoadingOrders(true)
-    setPageError('')
-    try {
-      const result = await request('/api/orders/user', { token })
-      setOrders(Array.isArray(result) ? result : [])
-    } catch (error) {
-      if (error.status === 401) {
-        localStorage.removeItem('token')
-        localStorage.removeItem('username')
-        setToken('')
-        setUsername('')
-      } else {
-        setPageError(localizeError(error.message) || 'Не удалось загрузить заказы.')
-      }
-    } finally {
-      setLoadingOrders(false)
-    }
-  }, [token])
-
-  useEffect(() => {
-    if (token) loadOrders()
-  }, [token, loadOrders])
-
-  const login = async (event) => {
-    event.preventDefault()
-    const name = loginName.trim()
-    if (!name) return
-    setSubmitting(true)
-    setLoginError('')
-    try {
-      const result = await request('/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({ username: name, password: '' })
-      })
-      if (!result?.token) throw new Error('The authentication response did not contain a token')
-      localStorage.setItem('token', result.token)
-      localStorage.setItem('username', name)
-      setUsername(name)
-      setToken(result.token)
-    } catch (error) {
-      setLoginError(localizeError(error.message) || 'Не удалось войти в систему.')
-    } finally {
-      setSubmitting(false)
-    }
-  }
-
-  const logout = () => {
-    localStorage.removeItem('token')
-    localStorage.removeItem('username')
-    setToken('')
-    setUsername('')
-    setOrders([])
-    setInventory(null)
-    setPayment(null)
-    setActivePage('dashboard')
-  }
-
-  const createOrder = async (event) => {
-    event.preventDefault()
-    const qty = Number(quantity)
-    const unitPrice = Number(price)
-    if (!productId.trim() || !productName.trim() || !Number.isInteger(qty) || qty <= 0 || !Number.isFinite(unitPrice) || unitPrice <= 0) {
-      setNotice('Укажите ID и название товара, положительное целое количество и цену больше нуля.')
-      return
-    }
-    setSubmitting(true)
-    setNotice('')
-    try {
-      const created = await request('/api/orders', {
-        token,
-        method: 'POST',
-        body: JSON.stringify({
-          items: [{
-            productId: productId.trim(),
-            productName: productName.trim(),
-            quantity: qty,
-            price: unitPrice
-          }]
-        })
-      })
-      setNotice(`Заказ №${created?.id ?? ''} успешно создан.`)
-      await loadOrders()
-      setActivePage('orders')
-    } catch (error) {
-      setNotice(localizeError(error.message) || 'Не удалось создать заказ.')
-    } finally {
-      setSubmitting(false)
-    }
-  }
-
-  const findInventory = async (event) => {
-    event.preventDefault()
-    if (!inventoryId.trim()) return
-    setInventoryLoading(true)
-    setInventoryError('')
-    setInventory(null)
-    try {
-      const result = await request(`/api/inventory/${encodeURIComponent(inventoryId.trim())}`, { token })
-      setInventory(result)
-    } catch (error) {
-      setInventoryError(localizeError(error.message) || 'Не удалось загрузить данные о товаре.')
-    } finally {
-      setInventoryLoading(false)
-    }
-  }
-
-  const findPayment = async (event) => {
-    event.preventDefault()
-    if (!paymentOrderId.trim()) return
-    setPaymentLoading(true)
-    setPaymentError('')
-    setPayment(null)
-    try {
-      const result = await request(`/api/payments/order/${encodeURIComponent(paymentOrderId.trim())}`, { token })
-      setPayment(result)
-    } catch (error) {
-      setPaymentError(localizeError(error.message) || 'Не удалось загрузить информацию о платеже.')
-    } finally {
-      setPaymentLoading(false)
-    }
-  }
-
-  const stats = useMemo(() => {
-    const total = orders.length
-    const confirmed = orders.filter((order) => order.status === 'CONFIRMED').length
-    const failed = orders.filter((order) => ['FAILED', 'CANCELLED'].includes(order.status)).length
-    const revenue = orders.reduce((sum, order) => sum + (Number(order.totalAmount) || 0), 0)
-    return { total, confirmed, failed, revenue }
-  }, [orders])
-
-  if (!token) {
-    return (
-      <main className="login-screen">
-        <section className="login-panel">
-          <div className="brand-mark">OF</div>
-          <p className="eyebrow">ПЛАТФОРМА ОБРАБОТКИ ЗАКАЗОВ</p>
-          <h1>С возвращением!</h1>
-          <p className="muted">Войдите, чтобы управлять заказами, складскими остатками и платежами.</p>
-          <form onSubmit={login} className="login-form">
-            <label htmlFor="username">Имя пользователя</label>
-            <input id="username" value={loginName} onChange={(e) => setLoginName(e.target.value)} placeholder="Введите имя пользователя" autoComplete="username" />
-            {loginError && <p className="form-error">{loginError}</p>}
-            <button className="primary-button full-button" disabled={submitting}>{submitting ? 'Выполняется вход…' : 'Войти'} <span>→</span></button>
-          </form>
-          <p className="login-footnote">Демонстрационная авторизация · JWT</p>
-        </section>
-        <aside className="login-aside">
-          <div className="aside-orb orb-one" /><div className="aside-orb orb-two" />
-          <div className="aside-content">
-            <span className="aside-label">ORDERFLOW / ЦЕНТР УПРАВЛЕНИЯ</span>
-            <h2>Все заказы.<br />Под контролем.</h2>
-            <p>Отслеживайте полный цикл обработки заказов: складские операции, платежи и взаимодействие микросервисов.</p>
-            <div className="aside-pills"><span>Заказы</span><span>Склад</span><span>Платежи</span></div>
-          </div>
-          <span className="aside-version">ПЛАТФОРМА МИКРОСЕРВИСОВ · v1.0</span>
-        </aside>
-      </main>
-    )
-  }
-
-  const nav = [
-    { id: 'dashboard', label: 'Обзор', icon: '▦', group: 'WORKSPACE' },
-    { id: 'orders', label: 'Заказы', icon: '¤', group: 'WORKSPACE' },
-    { id: 'inventory', label: 'Склад', icon: '▧', group: 'OPERATIONS' },
-    { id: 'payments', label: 'Платежи', icon: '◉', group: 'OPERATIONS' }
-  ]
-
-  return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <div className="sidebar-brand"><div className="brand-mark small">OF</div><div><strong>OrderFlow</strong><small>ЦЕНТР УПРАВЛЕНИЯ</small></div></div>
-        <div className="nav-caption">РАБОЧАЯ ОБЛАСТЬ</div>
-        {nav.filter((item) => item.group === 'WORKSPACE').map((item) => (
-          <button key={item.id} className={`nav-item ${activePage === item.id ? 'active' : ''}`} onClick={() => { setActivePage(item.id); setNotice('') }}>
-            <span className="nav-icon">{item.icon}</span>{item.label}{item.id === 'orders' && <span className="nav-count">{orders.length}</span>}
-          </button>
-        ))}
-        <div className="nav-caption operations-caption">ОПЕРАЦИИ</div>
-        {nav.filter((item) => item.group === 'OPERATIONS').map((item) => (
-          <button key={item.id} className={`nav-item ${activePage === item.id ? 'active' : ''}`} onClick={() => { setActivePage(item.id); setNotice('') }}>
-            <span className="nav-icon">{item.icon}</span>{item.label}
-          </button>
-        ))}
-        <div className="sidebar-bottom">
-          <div className="connection"><span className="online-dot" /><span>Подключение к API активно</span></div>
-          <div className="user-card"><div className="avatar">{(username || 'U').slice(0, 1).toUpperCase()}</div><div className="user-meta"><strong>{username}</strong><small>Пользователь системы</small></div><button className="logout-button" onClick={logout} title="Выйти из системы" aria-label="Выйти из системы">↤</button></div>
-        </div>
-      </aside>
-
-      <main className="main-area">
-        <header className="topbar">
-          <div className="breadcrumb"><span>Рабочая область</span><b>/</b><strong>{nav.find((item) => item.id === activePage)?.label}</strong></div>
-          <div className="topbar-actions"><span className="environment"><i /> ЛОКАЛЬНАЯ СРЕДА</span><button className="refresh-button" onClick={loadOrders} disabled={loadingOrders}>↻ <span>Обновить</span></button></div>
-        </header>
-
-        <div className="page-content">
-          {pageError && <div className="alert error-alert">{pageError}</div>}
-          {notice && <div className="alert notice-alert">{notice}<button onClick={() => setNotice('')} aria-label="Закрыть">×</button></div>}
-
-          {activePage === 'dashboard' && <>
-            <div className="page-heading"><div><p className="eyebrow">СВОДКА</p><h1>Обзор</h1><p className="muted">Основные показатели обработки ваших заказов.</p></div><button className="primary-button" onClick={() => setActivePage('orders')}>К заказам <span>→</span></button></div>
-            <div className="metrics-grid">
-              <Metric label="Всего заказов" value={stats.total} note="Заказы вашей учётной записи" icon="¤" />
-              <Metric label="Подтверждено" value={stats.confirmed} note="Успешно обработанные заказы" icon="✓" />
-              <Metric label="Ошибки и отмены" value={stats.failed} note="Требуют внимания" icon="!" />
-              <Metric label="Сумма заказов" value={money(stats.revenue)} note="Сумма всех полученных заказов" icon="$" />
-            </div>
-            <section className="content-card">
-              <div className="card-heading"><div><h2>Последние заказы</h2><p>Недавняя активность по заказам</p></div><button className="text-button" onClick={() => setActivePage('orders')}>Все заказы <span>→</span></button></div>
-              <OrdersTable orders={orders.slice(0, 5)} loading={loadingOrders} />
-            </section>
-            <div className="info-strip"><div className="info-symbol">i</div><div><strong>Событийная обработка</strong><p>Статус заказа обновляется микросервисами по мере обработки событий оплаты и резервирования товара.</p></div></div>
-          </>}
-
-          {activePage === 'orders' && <>
-            <div className="page-heading"><div><p className="eyebrow">УПРАВЛЕНИЕ ЗАКАЗАМИ</p><h1>Заказы</h1><p className="muted">Создание и отслеживание заказов вашей учётной записи.</p></div><button className="secondary-button" onClick={loadOrders} disabled={loadingOrders}>↻ Обновить список</button></div>
-            <section className="content-card create-card">
-              <div className="card-heading"><div><h2>Создать заказ</h2><p>Добавьте товар, чтобы запустить обработку нового заказа.</p></div><span className="step-tag">НОВЫЙ ЗАКАЗ</span></div>
-              <form className="order-form" onSubmit={createOrder}>
-                <div className="field"><label htmlFor="product-id">ID товара</label><input id="product-id" value={productId} onChange={(e) => setProductId(e.target.value)} required /></div>
-                <div className="field"><label htmlFor="product-name">Название товара</label><input id="product-name" value={productName} onChange={(e) => setProductName(e.target.value)} required /></div>
-                <div className="field"><label htmlFor="quantity">Количество</label><input id="quantity" type="number" min="1" step="1" value={quantity} onChange={(e) => setQuantity(e.target.value)} required /></div>
-                <div className="field"><label htmlFor="price">Цена за единицу</label><input id="price" type="number" min="0.01" step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} required /></div>
-                <button className="primary-button create-submit" disabled={submitting}>{submitting ? 'Создание…' : 'Создать заказ'} <span>→</span></button>
-              </form>
-            </section>
-            <section className="content-card">
-              <div className="card-heading"><div><h2>Все заказы</h2><p>Найдено заказов: {orders.length}</p></div></div>
-              <OrdersTable orders={orders} loading={loadingOrders} />
-            </section>
-          </>}
-
-          {activePage === 'inventory' && <>
-            <div className="page-heading"><div><p className="eyebrow">УПРАВЛЕНИЕ ЗАПАСАМИ</p><h1>Склад</h1><p className="muted">Проверка доступного и зарезервированного количества товара по его ID.</p></div></div>
-            <section className="content-card lookup-card">
-              <div className="card-heading"><div><h2>Найти товар на складе</h2><p>Поиск доступен по идентификатору товара.</p></div></div>
-              <form className="lookup-form" onSubmit={findInventory}><div className="field"><label htmlFor="inventory-id">ID товара</label><input id="inventory-id" value={inventoryId} onChange={(e) => setInventoryId(e.target.value)} placeholder="Например, PROD-001" required /></div><button className="primary-button" disabled={inventoryLoading}>{inventoryLoading ? 'Поиск…' : 'Найти'} <span>→</span></button></form>
-              {inventoryError && <div className="alert error-alert">{inventoryError}</div>}
-              {inventory && <div className="result-panel"><div className="result-heading"><div><span className="eyebrow">ЗАПИСЬ СКЛАДА</span><h2>{inventory.productName || inventory.productId}</h2><p className="muted">{inventory.productId}</p></div><span className="record-id">ID №{inventory.id ?? '—'}</span></div><div className="stock-grid"><div className="stock-value"><span>Доступное количество</span><strong>{inventory.availableQuantity ?? '—'}</strong></div><div className="stock-value"><span>Зарезервированное количество</span><strong>{inventory.reservedQuantity ?? '—'}</strong></div></div><div className="record-dates"><span>Создано: {dateTime(inventory.createdAt)}</span><span>Обновлено: {dateTime(inventory.updatedAt)}</span></div></div>}
-              {!inventory && !inventoryError && !inventoryLoading && <Empty title="Товар не выбран" description="Введите ID товара, чтобы получить актуальную информацию о складских остатках." />}
-            </section>
-          </>}
-
-          {activePage === 'payments' && <>
-            <div className="page-heading"><div><p className="eyebrow">ПЛАТЁЖНЫЕ ОПЕРАЦИИ</p><h1>Платежи</h1><p className="muted">Получение информации о платеже по номеру заказа.</p></div></div>
-            <section className="content-card lookup-card">
-              <div className="card-heading"><div><h2>Найти платёж</h2><p>Поиск платежа выполняется по идентификатору заказа.</p></div></div>
-              <form className="lookup-form" onSubmit={findPayment}><div className="field"><label htmlFor="payment-order-id">ID заказа</label><input id="payment-order-id" value={paymentOrderId} onChange={(e) => setPaymentOrderId(e.target.value)} placeholder="Введите ID заказа" required /></div><button className="primary-button" disabled={paymentLoading}>{paymentLoading ? 'Поиск…' : 'Найти'} <span>→</span></button></form>
-              {paymentError && <div className="alert error-alert">{paymentError}</div>}
-              {payment && <div className="result-panel"><div className="result-heading"><div><span className="eyebrow">ИНФОРМАЦИЯ О ПЛАТЕЖЕ</span><h2>Платёж №{payment.id ?? '—'}</h2><p className="muted">Заказ №{payment.orderId ?? '—'}</p></div><Status value={payment.status} /></div><div className="payment-amount"><span>Сумма платежа</span><strong>{money(payment.amount)}</strong></div><div className="detail-grid"><div><span>Пользователь</span><strong>{payment.userId || '—'}</strong></div><div><span>Способ оплаты</span><strong>{payment.paymentMethod || '—'}</strong></div><div><span>ID транзакции</span><strong>{payment.transactionId || '—'}</strong></div><div><span>Причина ошибки</span><strong>{payment.failureReason || '—'}</strong></div><div><span>Создано</span><strong>{dateTime(payment.createdAt)}</strong></div><div><span>Обновлено</span><strong>{dateTime(payment.updatedAt)}</strong></div></div></div>}
-              {!payment && !paymentError && !paymentLoading && <Empty title="Платёж не выбран" description="Введите ID заказа, чтобы получить информацию о связанном платеже." />}
-            </section>
-          </>}
-          <footer className="page-footer"><span>OrderFlow — центр управления</span><span>Подключение через API Gateway · авторизация JWT</span></footer>
-        </div>
-      </main>
-    </div>
-  )
-}
-
-function OrdersTable({ orders, loading }) {
-  if (loading && !orders.length) return <div className="table-message">Загрузка заказов…</div>
-  if (!orders.length) return <Empty title="Заказов пока нет" description="Заказы, созданные этой учётной записью, появятся здесь." />
-  return (
-    <div className="table-wrap">
-      <table className="data-table">
-        <thead><tr><th>ЗАКАЗ</th><th>ТОВАРЫ</th><th>СУММА</th><th>СТАТУС</th><th>ДАТА СОЗДАНИЯ</th></tr></thead>
-        <tbody>{orders.map((order) => (
-          <tr key={order.id}>
-            <td><strong className="order-number">№{order.id}</strong><small>{order.userId || 'Текущий пользователь'}</small></td>
-            <td><div className="item-list">{(Array.isArray(order.items) ? order.items : []).slice(0, 2).map((item, index) => <span key={item.id ?? `${item.productId}-${index}`}>{item.productName || item.productId} <b>×{item.quantity}</b></span>)}{(order.items || []).length > 2 && <small>Ещё {order.items.length - 2}</small>}</div></td>
-            <td className="amount-cell">{money(order.totalAmount)}</td>
-            <td><Status value={order.status} /></td>
-            <td className="date-cell">{dateTime(order.createdAt)}</td>
-          </tr>
-        ))}</tbody>
-      </table>
-    </div>
-  )
-}
+function PageHeading({title,subtitle}){return <div className="page-heading"><div><div className="gold-kicker">ADEPTUS ADMINISTRATUM / OPERATIONS</div><h1>{title}</h1><p>{subtitle}</p></div></div>}
